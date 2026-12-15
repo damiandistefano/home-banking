@@ -542,3 +542,30 @@ def test_soft_delete_and_restore_transactions():
     assert restore_params == (["id-1", "id-2"],)
 
     assert len(fake_cursor.executed) == 2  # las llamadas con lista vacía no ejecutaron nada
+
+
+# --- Errores internos: no deben llegar al usuario ---
+
+_LEAKY_DB_ERROR = (
+    'connection to server at "ep-secret-host.c-9.us-east-1.aws.neon.tech" (2600:1f16::1), '
+    "port 5432 failed: ERROR: password authentication failed for user 'neondb_owner'"
+)
+
+
+def test_database_failure_does_not_leak_internal_details_to_user(caplog):
+    import logging
+    import streamlit as st
+
+    st.cache_data.clear()
+    with caplog.at_level(logging.ERROR, logger="home_banking"), patch(
+        "psycopg2.connect", side_effect=Exception(_LEAKY_DB_ERROR)
+    ):
+        app = AppTest.from_file(APP_PATH).run()
+
+    shown = _rendered_text(app)
+    assert len(getattr(app, "exception", [])) == 0
+    assert "No se pudieron cargar los datos" in shown
+    for secret in ("ep-secret-host", "neondb_owner", "5432", "2600:1f16"):
+        assert secret not in shown
+    # El detalle técnico queda disponible para quien administra la app, en los logs.
+    assert "ep-secret-host" in caplog.text

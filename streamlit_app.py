@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from datetime import date
+import logging
 import os
 import sys
 import time
@@ -35,6 +36,17 @@ st.set_page_config(
     page_icon="static/icon-192.png",
     layout="wide",
 )
+
+
+logger = logging.getLogger("home_banking")
+
+
+def report_error(message: str, exc: Exception, *, warning: bool = False) -> None:
+    """Muestra un mensaje genérico al usuario y deja el detalle técnico solo en los logs."""
+    logger.error("%s: %s", message, exc, exc_info=exc)
+    shown = f"{message}. Probá de nuevo en un momento; si sigue pasando, avisá a quien administra la app."
+    (st.warning if warning else st.error)(shown)
+
 
 
 def inject_pwa_tags() -> None:
@@ -251,7 +263,7 @@ def run_startup_tasks() -> None:
     try:
         ensure_table_exists()
     except Exception as exc:
-        st.warning(f"No se pudo verificar el esquema de la base de datos: {exc}")
+        report_error("No se pudo verificar el esquema de la base de datos", exc, warning=True)
     try:
         purged = purge_old_deleted_transactions(days=30)
         if purged:
@@ -1152,7 +1164,7 @@ def _render_pdf_section(currency: str) -> None:
                 return
             pdf_bytes = generate_monthly_pdf(month_df, sel_month, sel_year, currency)
         except Exception as exc:
-            st.warning(f"No se pudo generar el PDF: {exc}")
+            report_error("No se pudo generar el PDF", exc, warning=True)
             return
 
         if pdf_bytes is None:
@@ -1404,7 +1416,7 @@ def render_upload_tab() -> None:
                         time.sleep(1)
                         st.rerun()
                     except Exception as exc:
-                        st.error(f"Error al registrar el movimiento: {exc}")
+                        report_error("No se pudo registrar el movimiento", exc)
             with col_cancel:
                 if st.button("✏️ Corregir", use_container_width=True):
                     del st.session_state["manual_preview"]
@@ -1463,7 +1475,7 @@ def render_upload_tab() -> None:
                     "Cuenta": resolve_file_account_label(file_df),
                 }
             except Exception as exc:
-                st.error(f"Error al procesar {uploaded_file.name}: {exc}")
+                report_error(f"Error al procesar {uploaded_file.name}", exc)
 
         df_para_sheets = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=OUTPUT_COLUMNS)
         if df_para_sheets.empty:
@@ -1544,7 +1556,7 @@ def render_upload_tab() -> None:
                 load_db_data.clear()
                 st.session_state["uploader_key_version"] += 1
             except Exception as exc:
-                st.error(f"Error al subir: {exc}")
+                report_error("Error al subir los movimientos", exc)
                 return
 
         inserted = upload_result.get("inserted", 0)
@@ -1573,7 +1585,7 @@ def render_trash_tab() -> None:
     try:
         df = load_deleted_data()
     except Exception as exc:
-        st.error(f"No se pudieron cargar los movimientos eliminados: {exc}")
+        report_error("No se pudieron cargar los movimientos eliminados", exc)
         return
 
     if df.empty:
@@ -1632,7 +1644,7 @@ def render_dashboard_tab() -> None:
     try:
         df = load_db_data()
     except Exception as exc:
-        st.error(f"No se pudieron cargar los datos de Neon: {exc}")
+        report_error("No se pudieron cargar los datos", exc)
         return
 
     if df.empty:
